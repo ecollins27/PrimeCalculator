@@ -105,7 +105,12 @@ def decode_file(filename):
 
 def reset_database():
     for file in os.listdir(f"{BASE_DIR}/database"):
-        os.remove(f"{BASE_DIR}/database/{file}")
+        if os.path.isdir(f"{BASE_DIR}/database/{file}"):
+            for file2 in os.listdir(f"{BASE_DIR}/database/{file}"):
+                os.remove(f"{BASE_DIR}/database/{file}/{file2}")
+            os.rmdir(f"{BASE_DIR}/database/{file}")
+        else:
+            os.remove(f"{BASE_DIR}/database/{file}")
     database = mariadb.connect(host="localhost", user=USERNAME, password=PASSWORD, database="PRIMES")
     cursor = database.cursor()
     cursor.execute("DELETE FROM chunks")
@@ -129,7 +134,7 @@ def check_num():
         cursor.execute(f"SELECT * FROM chunks WHERE prime <= {num} ORDER BY chunk_id DESC LIMIT 1")
         chunk_id, last_prime = cursor.fetchone()
         num -= last_prime
-        diffs = decode_file(f"{BASE_DIR}/database/{chunk_id + 1}")
+        diffs = decode_file(f"{BASE_DIR}/database/dir{(chunk_id + 1) // CHUNK_SIZE}/{chunk_id + 1}")
         index = 0
         while num > 0:
             num -= diffs[index]
@@ -149,7 +154,7 @@ def get_prime_at_index(index):
     saved_prime = int(cursor.fetchone()[1])
     database.close()
     if dif > 0:
-        diffs = decode_file(f"{BASE_DIR}/database/{chunk_id + 1}")
+        diffs = decode_file(f"{BASE_DIR}/database/dir{(chunk_id + 1) // CHUNK_SIZE}/{chunk_id + 1}")
         for i in range(dif):
             saved_prime += diffs[i]
     return saved_prime
@@ -167,7 +172,7 @@ def generate_by_index():
     cursor.execute(f"SELECT * FROM chunks WHERE chunk_id = {current_chunk - 1}")
     last_prime = cursor.fetchone()[1]
     database.close()
-    diffs = decode_file(f"{BASE_DIR}/database/{current_chunk}")
+    diffs = decode_file(f"{BASE_DIR}/database/dir{current_chunk // CHUNK_SIZE}/{current_chunk}")
     for i in range(lower % CHUNK_SIZE - 1):
         last_prime += diffs[i]
     primes = []
@@ -175,7 +180,7 @@ def generate_by_index():
     for i in range(min(CHUNK_SIZE, num_primes)):
         if num // CHUNK_SIZE + 1 != current_chunk:
             current_chunk = num // CHUNK_SIZE + 1
-            diffs = decode_file(f"{BASE_DIR}/database/{current_chunk}")
+            diffs = decode_file(f"{BASE_DIR}/database/dir{current_chunk // CHUNK_SIZE}/{current_chunk}")
         primes.append(last_prime)
         last_prime += diffs[num % CHUNK_SIZE]
         num += 1
@@ -195,7 +200,7 @@ def generate_by_range():
     cursor.execute(f"SELECT * FROM chunks WHERE prime <= {lower} ORDER BY chunk_id DESC LIMIT 1")
     current_chunk, prime = cursor.fetchone()
     current_chunk += 1
-    diffs = decode_file(f"{BASE_DIR}/database/{current_chunk}")
+    diffs = decode_file(f"{BASE_DIR}/database/dir{current_chunk // CHUNK_SIZE}/{current_chunk}")
     index = 0
     while prime < lower:
         prime += diffs[index]
@@ -205,7 +210,7 @@ def generate_by_range():
         primes.append(prime)
         if  index // CHUNK_SIZE + 1 != current_chunk:
             current_chunk = prime // CHUNK_SIZE + 1
-            diffs = decode_file(f"{BASE_DIR}/database/{current_chunk}")
+            diffs = decode_file(f"{BASE_DIR}/database/dir{current_chunk // CHUNK_SIZE}/{current_chunk}")
         prime += diffs[index % CHUNK_SIZE]
         index += 1
     packet = {"primes": primes}
@@ -260,22 +265,23 @@ def emit_updates():
     while True:
         cursor.execute("SELECT * FROM chunks ORDER BY chunk_id DESC LIMIT 1")
         max_chunk_id, last_prime = cursor.fetchone()
-        num_files = len(os.listdir(f"{BASE_DIR}/database"))
-        if num_files > max_chunk_id:
-            file_list = natsorted(os.listdir(f"{BASE_DIR}/database"))
-            for i in range(max_chunk_id + 1, num_files):
-                filename = file_list[i - 1]
-                num, last_prime = filename.split('-')
-                cursor.execute(f"INSERT INTO chunks (chunk_id, prime) VALUES ({i}, {last_prime})")
-                os.rename(f"{BASE_DIR}/database/{filename}", f"{BASE_DIR}/database/{num}")
-            database.commit()
-            max_chunk_id = num_files - 1
+        file_list = natsorted([file for file in os.listdir(f"{BASE_DIR}/database") if not file.startswith("dir")])[:-1]
+        for file in file_list:
+            num, last_prime = file.split('-')
+            num = int(num)
+            cursor.execute(f"INSERT INTO chunks (chunk_id, prime) VALUES ({num}, {last_prime})")
+            dir_name = f"dir{num // CHUNK_SIZE}"
+            if not os.path.exists(f"{BASE_DIR}/database/{dir_name}"):
+                os.mkdir(f"{BASE_DIR}/database/{dir_name}")
+            shutil.move(f"{BASE_DIR}/database/{file}", f"{BASE_DIR}/database/{dir_name}/{num}")
+            max_chunk_id = num
+        database.commit()
         num_primes = CHUNK_SIZE * max_chunk_id
         max_prime = int(last_prime)
         db_size = subprocess.run(f"du -h {BASE_DIR}/database", shell=True, stdout=subprocess.PIPE).stdout.decode("utf-8").split('\t')[0]
         if max_chunk_id > 0:
             try:
-                bits_per_prime = (1024 * 8 * int(subprocess.run(f"du {BASE_DIR}/database/{max_chunk_id}", shell=True, stdout=subprocess.PIPE).stdout.decode("utf-8").split('\t')[0])) / CHUNK_SIZE
+                bits_per_prime = (1024 * 8 * int(subprocess.run(f"du {BASE_DIR}/database/dir{max_chunk_id // CHUNK_SIZE}/{max_chunk_id}", shell=True, stdout=subprocess.PIPE).stdout.decode("utf-8").split('\t')[0])) / CHUNK_SIZE
                 bits_per_prime = round(100 * bits_per_prime) / 100
             except Exception as e:
                 pass
