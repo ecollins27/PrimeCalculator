@@ -20,8 +20,8 @@ from subprocess import Popen
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 RESET_DATABASE = True
 CHUNK_SIZE = 250000
-USERNAME = "user"
-PASSWORD = "password"
+USERNAME = "cifadmin"
+PASSWORD = "***REMOVED***"
 
 app = Flask(__name__)
 socketio = SocketIO(app)
@@ -105,16 +105,20 @@ def decode_file(filename):
 
 def reset_database():
     for file in os.listdir(f"{BASE_DIR}/database"):
+        print(f"Deleting {file} . . . ")
         if os.path.isdir(f"{BASE_DIR}/database/{file}"):
-            for file2 in os.listdir(f"{BASE_DIR}/database/{file}"):
+            file_list = os.listdir(f"{BASE_DIR}/database/{file}")
+            for i, file2 in enumerate(file_list):
+                print(f"\r{100 * i / len(file_list)}", end='')
                 os.remove(f"{BASE_DIR}/database/{file}/{file2}")
             os.rmdir(f"{BASE_DIR}/database/{file}")
+            print()
         else:
             os.remove(f"{BASE_DIR}/database/{file}")
     database = mariadb.connect(host="localhost", user=USERNAME, password=PASSWORD, database="PRIMES")
     cursor = database.cursor()
     cursor.execute("DELETE FROM chunks")
-    cursor.execute("INSERT INTO chunks (chunk_id, prime) VALUES (0, 2)")
+    cursor.execute("INSERT IGNORE INTO chunks (chunk_id, prime) VALUES (0, 2)")
     database.commit()
     database.close()
 
@@ -269,7 +273,7 @@ def emit_updates():
         for file in file_list:
             num, last_prime = file.split('-')
             num = int(num)
-            cursor.execute(f"INSERT INTO chunks (chunk_id, prime) VALUES ({num}, {last_prime})")
+            cursor.execute(f"INSERT IGNORE INTO chunks (chunk_id, prime) VALUES ({num}, {last_prime})")
             dir_name = f"dir{num // CHUNK_SIZE}"
             if not os.path.exists(f"{BASE_DIR}/database/{dir_name}"):
                 os.mkdir(f"{BASE_DIR}/database/{dir_name}")
@@ -278,7 +282,7 @@ def emit_updates():
         database.commit()
         num_primes = CHUNK_SIZE * max_chunk_id
         max_prime = int(last_prime)
-        db_size = subprocess.run(f"du -h {BASE_DIR}/database", shell=True, stdout=subprocess.PIPE).stdout.decode("utf-8").split('\t')[0]
+        db_size = subprocess.run(f"du -h --max-depth=0 {BASE_DIR}/database", shell=True, stdout=subprocess.PIPE).stdout.decode("utf-8").split('\t')[0]
         if max_chunk_id > 0:
             try:
                 bits_per_prime = (1024 * 8 * int(subprocess.run(f"du {BASE_DIR}/database/dir{max_chunk_id // CHUNK_SIZE}/{max_chunk_id}", shell=True, stdout=subprocess.PIPE).stdout.decode("utf-8").split('\t')[0])) / CHUNK_SIZE

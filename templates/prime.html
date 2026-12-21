@@ -175,7 +175,7 @@
     const check_input = document.getElementById("check_input");
     document.getElementById("check_button").addEventListener("click", function(event){
         event.preventDefault();
-        var input = check_input.value.replace(",", "");
+        var input = check_input.value.replaceAll(",", "");
         if (input == ""){
             check_output.textContent = "";
             return;
@@ -206,7 +206,7 @@
     const index_input = document.getElementById("index_input");
     document.getElementById("index_get").addEventListener("click", function(event){
         event.preventDefault();
-        var input = index_input.value.replace(",", "");
+        var input = index_input.value.replaceAll(",", "");
         if (input == ""){
             index_output.textContent = "";
             return;

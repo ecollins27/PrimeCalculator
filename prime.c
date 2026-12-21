@@ -10,7 +10,7 @@
 #define NUM_START_PRIMES 8
 #define CHUNK_SIZE 250000
 int initial_primes[NUM_START_PRIMES] = {2, 3, 5, 7, 11, 13, 17, 19};
-#define NUM_KNOWN_PRIMES 1000000
+#define NUM_KNOWN_PRIMES 10000000
 unsigned long known_primes[NUM_KNOWN_PRIMES];
 
 
