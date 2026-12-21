@@ -10,7 +10,7 @@
 #define NUM_START_PRIMES 8
 #define CHUNK_SIZE 250000
 int initial_primes[NUM_START_PRIMES] = {2, 3, 5, 7, 11, 13, 17, 19};
-#define NUM_KNOWN_PRIMES 10000000
+#define NUM_KNOWN_PRIMES 1000000
 unsigned long known_primes[NUM_KNOWN_PRIMES];
 
 
@@ -384,31 +384,30 @@ void generate_primes(unsigned long start, unsigned int* common_gaps, unsigned in
     }
 }
 
-unsigned long calculate_partial_wheel(unsigned long start, unsigned long** prime_chunk, int* chunk_index, int* num_chunks, unsigned long* full_wheel, int* cycle, int cycle_length, int wheel_length){
-//    unsigned long mod = (start % wheel_length) - 1;
-//    int mod_index = 0;
-//    for (int i = 0; i < cycle_length; i++){
-//        if (full_wheel[i] == mod){
-//            mod_index = i;
-//            break;
-//        }
-//    }
-//    int first = 1;
-//    while (mod_index != 0){
-//        if (is_naive_prime(cycle_length, cycle, start)){
-//            if (*chunk_index == 0 && !first){
-//                save_chunk(*prime_chunk, start, *num_chunks);
-//                *num_chunks += 1;
-//            }
-//            (*prime_chunk)[*chunk_index] = start;
-//            *chunk_index = (*chunk_index + 1) % CHUNK_SIZE;
-//        }
-//        start += cycle[mod_index];
-//        mod_index = (mod_index + 1) % cycle_length;
-//        first = 0;
-//    }
-//    return start;
-    return 0;
+unsigned long calculate_partial_wheel(unsigned long start, unsigned long** prime_chunk, int* chunk_index, int* num_chunks, unsigned long* full_wheel, int* cycle, int cycle_length, int wheel_length, unsigned int* common_gaps, unsigned int* frequencies){
+   unsigned long mod = (start % wheel_length) - 1;
+   int mod_index = 0;
+   for (int i = 0; i < cycle_length; i++){
+       if (full_wheel[i] == mod){
+           mod_index = i;
+           break;
+       }
+   }
+   int first = 1;
+   while (mod_index != 0){
+       if (is_naive_prime(cycle_length, cycle, start)){
+           if (*chunk_index == 0 && !first){
+               save_chunk(*prime_chunk, common_gaps, frequencies, start, *num_chunks);
+               *num_chunks += 1;
+           }
+           (*prime_chunk)[*chunk_index] = start;
+           *chunk_index = (*chunk_index + 1) % CHUNK_SIZE;
+       }
+       start += cycle[mod_index];
+       mod_index = (mod_index + 1) % cycle_length;
+       first = 0;
+   }
+   return start;
 }
 
 int main(int argc, char** argv){
@@ -436,7 +435,7 @@ int main(int argc, char** argv){
         start = strtol(argv[1], NULL, 10);
         num_chunks = (int)(strtol(argv[2], NULL, 10));
         printf("Old Start: %ld\n", start);
-        start = calculate_partial_wheel(start, &prime_chunk, &chunk_index, &num_chunks, full_wheel, cycle, cycle_length, wheel_length);
+        start = calculate_partial_wheel(start, &prime_chunk, &chunk_index, &num_chunks, full_wheel, cycle, cycle_length, wheel_length, common_gaps, frequencies);
         printf("New Start: %ld\n", start);
     }
     printf("Starting Prime Generation . . . \n");

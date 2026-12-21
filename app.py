@@ -18,10 +18,10 @@ from natsort import natsorted
 from subprocess import Popen
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-RESET_DATABASE = True
+RESET_DATABASE = False
 CHUNK_SIZE = 250000
 USERNAME = "cifadmin"
-PASSWORD = "***REMOVED***"
+PASSWORD = "password"
 
 app = Flask(__name__)
 socketio = SocketIO(app)
@@ -82,6 +82,29 @@ class Decoder:
         self.bytes = self.bytes[1:]
         return val
 
+class FileDecoder:
+    decoder: Decoder
+    k: int
+    M: int
+    num_gaps: int
+    common_gaps: list
+
+    def __init__(self, filename):
+        self.decoder = Decoder(filename)
+        self.k = self.decoder.next_byte()
+        self.M = 1 << self.k
+        self.num_gaps = self.decoder.next_golumb(self.M, self.k)
+        self.common_gaps = []
+        for i in range(self.num_gaps):
+            self.common_gaps.append(self.decoder.next_golumb(self.M, self.k))
+
+    def get_next(self):
+        val = self.decoder.next_golumb(self.M, self.k)
+        if val is None:
+            return None
+        gap = 2 * self.common_gaps[val]
+        return 1 if gap == 0 else gap
+
 def format(num):
     pattern = r"(?m)(?<=\d)\d{3}(?=(?:\d{3})*$)"
     return str(re.sub(pattern, r",\g<0>", str(num)))
@@ -138,10 +161,10 @@ def check_num():
         cursor.execute(f"SELECT * FROM chunks WHERE prime <= {num} ORDER BY chunk_id DESC LIMIT 1")
         chunk_id, last_prime = cursor.fetchone()
         num -= last_prime
-        diffs = decode_file(f"{BASE_DIR}/database/dir{(chunk_id + 1) // CHUNK_SIZE}/{chunk_id + 1}")
+        file_decoder = FileDecoder(f"{BASE_DIR}/database/dir{(chunk_id + 1) // CHUNK_SIZE}/{chunk_id + 1}")
         index = 0
         while num > 0:
-            num -= diffs[index]
+            num -= file_decoder.get_next()
             index += 1
         if num == 0:
             packet = {'prime':True, 'index': chunk_id * CHUNK_SIZE + index + 1}
@@ -158,9 +181,9 @@ def get_prime_at_index(index):
     saved_prime = int(cursor.fetchone()[1])
     database.close()
     if dif > 0:
-        diffs = decode_file(f"{BASE_DIR}/database/dir{(chunk_id + 1) // CHUNK_SIZE}/{chunk_id + 1}")
+        file_decoder = FileDecoder(f"{BASE_DIR}/database/dir{(chunk_id + 1) // CHUNK_SIZE}/{chunk_id + 1}")
         for i in range(dif):
-            saved_prime += diffs[i]
+            saved_prime += file_decoder.get_next()
     return saved_prime
 
 @app.route("/api/generate/by-index")
@@ -176,17 +199,19 @@ def generate_by_index():
     cursor.execute(f"SELECT * FROM chunks WHERE chunk_id = {current_chunk - 1}")
     last_prime = cursor.fetchone()[1]
     database.close()
-    diffs = decode_file(f"{BASE_DIR}/database/dir{current_chunk // CHUNK_SIZE}/{current_chunk}")
+    file_decoder = FileDecoder(f"{BASE_DIR}/database/dir{current_chunk // CHUNK_SIZE}/{current_chunk}")
     for i in range(lower % CHUNK_SIZE - 1):
-        last_prime += diffs[i]
+        last_prime += file_decoder.get_next()
     primes = []
     num = lower
     for i in range(min(CHUNK_SIZE, num_primes)):
-        if num // CHUNK_SIZE + 1 != current_chunk:
+        gap = file_decoder.get_next()
+        if gap is None:
             current_chunk = num // CHUNK_SIZE + 1
-            diffs = decode_file(f"{BASE_DIR}/database/dir{current_chunk // CHUNK_SIZE}/{current_chunk}")
+            file_decoder = FileDecoder(f"{BASE_DIR}/database/dir{current_chunk // CHUNK_SIZE}/{current_chunk}")
+            gap = file_decoder.get_next()
         primes.append(last_prime)
-        last_prime += diffs[num % CHUNK_SIZE]
+        last_prime += gap
         num += 1
     packet = {"primes": primes}
     if num_primes > CHUNK_SIZE:
@@ -258,6 +283,12 @@ def get_prime_html():
 def get_api_html():
     return render_template("api.html")
 
+def update_database_size():
+    global db_size
+    while True:
+        db_size = subprocess.run(f"du -h --max-depth=0 {BASE_DIR}/database", shell=True, stdout=subprocess.PIPE).stdout.decode(
+            "utf-8").split('\t')[0]
+        time.sleep(3)
 
 def emit_updates():
     global num_primes
@@ -282,7 +313,6 @@ def emit_updates():
         database.commit()
         num_primes = CHUNK_SIZE * max_chunk_id
         max_prime = int(last_prime)
-        db_size = subprocess.run(f"du -h --max-depth=0 {BASE_DIR}/database", shell=True, stdout=subprocess.PIPE).stdout.decode("utf-8").split('\t')[0]
         if max_chunk_id > 0:
             try:
                 bits_per_prime = (1024 * 8 * int(subprocess.run(f"du {BASE_DIR}/database/dir{max_chunk_id // CHUNK_SIZE}/{max_chunk_id}", shell=True, stdout=subprocess.PIPE).stdout.decode("utf-8").split('\t')[0])) / CHUNK_SIZE
@@ -317,6 +347,7 @@ def golumb_length(n, M=4):
     return unary_length(q) + k
 
 if __name__ == '__main__':
+    os.makedirs(f"{BASE_DIR}/database", exist_ok=True)
     if RESET_DATABASE:
         reset_database()
         process = subprocess.Popen(['./calculate-primes'])
@@ -330,4 +361,6 @@ if __name__ == '__main__':
     threading.Thread(daemon=True).start()
     thread1 = threading.Thread(target=emit_updates)
     thread1.start()
+    thread2 = threading.Thread(target=update_database_size)
+    thread2.start()
     app.run(host='0.0.0.0', port=5000,debug=False)

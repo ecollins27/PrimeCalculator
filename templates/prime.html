@@ -131,7 +131,13 @@
                 <input id="index_input" type="text">
                 <button id="index_get">Get Prime</button>
                 <div id="index_output" style="margin-top:1rem;"></div>
-                <button id="random_button">Get Random Prime</button>
+                <div><label>Generate all primes with index <input id="by-index-lower" type="text"> ≤ n ≤ <input id="by-index-upper" type="text"></label>   <button id="generate-by-index">Generate</button></div>
+                <div id="by-index-output" style="margin-top:1rem;"></div>
+                <progress id="by-index-progress" value="0" max="100" style="visibility: hidden;"></progress>
+                <div><label>Generate all primes <input id="by-range-lower" type="text"> ≤ p ≤ <input id="by-range-upper" type="text"></label>   <button id="generate-by-range">Generate</button></div>
+                <div id="by-range-output" style="margin-top:1rem;"></div>
+                <progress id="by-range-progress" value="0" max="100" style="visibility: hidden;"></progress>
+                <div><button id="random_button">Get Random Prime</button></div>
                 <div id="random_output" style="margin-top:1rem;"></div>
             </form>
     </div>
@@ -169,6 +175,52 @@
             str = str.substring(0, i) + "," + str.substring(i);
         }
         return str;
+    }
+
+    async function generate_by_index(lower, upper, progress){
+        const filename = "by-index_" + lower + "-" + upper + ".txt";
+        var response = await fetch("/api/generate/by-index?lower=" + lower + "&upper=" + upper);
+        var json = await response.json();
+        var text = "";
+        while (Object.hasOwn(json, "next")){
+            const next_start = parseInt(json["next"].substring("/api/generate/by-index?lower=".length, json["next"].indexOf("&")));
+            progress.value = 100 * (next_start - lower) / (upper - lower);
+            text += json["primes"].join("\n") + "\n";
+            console.log(json["next"]);
+            response = await fetch(json["next"]);
+            json = await response.json();
+        }
+        text += json["primes"].join("\n") + "\n";
+        blob = new Blob([text], {type: "text/plain"});
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = filename;
+        a.click();
+        URL.revokeObjectURL(url);
+    }
+
+    async function generate_by_range(lower, upper, progress){
+        const filename = "by-range_" + lower + "-" + upper + ".txt";
+        var response = await fetch("/api/generate/by-range?lower=" + lower + "&upper=" + upper);
+        var json = await response.json();
+        var text = "";
+        while (Object.hasOwn(json, "next")){
+            const next_start = parseInt(json["next"].substring("/api/generate/by-range?lower=".length, json["next"].indexOf("&")));
+            progress.value = 100 * (next_start - lower) / (upper - lower);
+            text += json["primes"].join("\n") + "\n";
+            console.log(json["next"]);
+            response = await fetch(json["next"]);
+            json = await response.json();
+        }
+        text += json["primes"].join("\n") + "\n";
+        blob = new Blob([text], {type: "text/plain"});
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = filename;
+        a.click();
+        URL.revokeObjectURL(url);
     }
 
     const check_output = document.getElementById("check_output");
@@ -242,6 +294,54 @@
                 random_output.textContent = "Your random prime is " + data["random"];
             });
         });
+    });
+
+    document.getElementById("generate-by-index").addEventListener("click", async function(event){
+        event.preventDefault();
+        const lower = document.getElementById("by-index-lower").value.replaceAll(",", "");
+        const upper = document.getElementById("by-index-upper").value.replaceAll(",", "");
+        const output = document.getElementById("by-index-output");
+        if (lower == "" || upper == ""){
+            output.textContent = "";
+            return;
+        }
+        if ((!(/^\d+$/.test(lower)) && lower != "") || (!(/^\d+$/.test(upper)) && upper != "")){
+            output.textContent = "Invalid Input";
+            output.style.color = "#ff0000";
+            return;
+        }
+        output.textContent = "";
+        const progress = document.getElementById("by-index-progress");
+        progress.value = 0;
+        progress.style.visibility = "visible";
+        await generate_by_index(lower, upper, progress);
+        progress.style.visibility = "hidden";
+        output.textContent = "Request primes downloaded";
+        output.style.color = "#00ff00";
+    });
+
+    document.getElementById("generate-by-range").addEventListener("click", async function(event){
+        event.preventDefault();
+        const lower = document.getElementById("by-range-lower").value.replaceAll(",", "");
+        const upper = document.getElementById("by-range-upper").value.replaceAll(",", "");
+        const output = document.getElementById("by-range-output");
+        if (lower == "" || upper == ""){
+            output.textContent = "";
+            return;
+        }
+        if ((!(/^\d+$/.test(lower)) && lower != "") || (!(/^\d+$/.test(upper)) && upper != "")){
+            output.textContent = "Invalid Input";
+            output.style.color = "#ff0000";
+            return;
+        }
+        output.textContent = "";
+        const progress = document.getElementById("by-range-progress");
+        progress.value = 0;
+        progress.style.visibility = "visible";
+        await generate_by_range(lower, upper, progress);
+        progress.style.visibility = "hidden";
+        output.textContent = "Request primes downloaded";
+        output.style.color = "#00ff00";
     });
 
     const socket = io();
